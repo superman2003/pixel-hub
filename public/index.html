@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f0e9">
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+  <title>Pixel Hub</title>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Workspace">
+      <a class="brand" href="/" aria-label="Pixel Hub home"><img src="/icon.png" alt="" width="35" height="35"><span>Pixel Hub<small>Agent workspace</small></span></a>
+      <div class="rail-section">
+        <div class="rail-heading"><span>WORKSPACES</span><button class="icon-button" id="new-project" type="button" title="New workspace" aria-label="New workspace">+</button></div>
+        <div id="projects" class="projects"></div>
+      </div>
+      <div class="rail-section team">
+        <div class="rail-heading"><span>TEAM</span><button class="icon-button" id="new-agent" type="button" title="Add an agent" aria-label="Add an agent">+</button></div>
+        <div id="agents" class="agents"></div>
+      </div>
+      <div class="rail-foot"><span id="connection-dot" class="dot offline"></span><span><strong>Local hub</strong><small id="connection">Connecting…</small></span></div>
+    </aside>
+    <main class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span>WORKSPACE</span><span aria-hidden="true">/</span><strong id="breadcrumb"></strong><span id="project-path" class="project-path"></span></div>
+        <button class="theme-toggle folder-toggle" id="change-project-path" type="button" aria-label="Choose the project folder" title="Choose the project folder"><span aria-hidden="true">▰</span></button>
+        <span class="mode" id="mode" hidden><span class="dot idle"></span><span id="mode-label">Demo workspace</span></span>
+        <span class="desktop-mark" id="desktop-mark"><span aria-hidden="true">●</span> LOCAL ONLY</span>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme"><span aria-hidden="true">☾</span></button>
+        <button class="theme-toggle language-toggle" id="language-toggle" type="button" aria-label="Switch language" title="Switch language">EN</button>
+        <a class="source-link" href="https://github.com/superman2003/pixel-hub" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </header>
+      <div class="content">
+        <div class="heading">
+          <div><h1 id="page-title">Pixel office</h1><p id="page-subtitle">Your team, in one room.</p></div>
+          <div class="navigation" aria-label="Workspace view">
+            <button type="button" id="show-office" class="selected" aria-pressed="true"><span aria-hidden="true">▦</span> Office</button>
+            <button type="button" id="show-board" aria-pressed="false"><span aria-hidden="true">▤</span> Tasks</button>
+            <button type="button" id="show-terminal" aria-pressed="false"><span aria-hidden="true">›_</span> Terminal</button>
+          </div>
+        </div>
+        <section class="overview-strip" aria-label="Team overview">
+          <article class="overview-card overview-agents">
+            <span class="overview-icon" aria-hidden="true">◈</span>
+            <div class="overview-copy"><span id="stat-agent-label">Team presence</span><strong id="stat-agent-value">—</strong><small id="stat-agent-detail">Connecting…</small></div>
+            <div id="stat-agent-avatars" class="overview-avatars" aria-hidden="true"></div>
+          </article>
+          <article class="overview-card overview-tasks">
+            <span class="overview-icon" aria-hidden="true">▤</span>
+            <div class="overview-copy"><span id="stat-task-label">Open work</span><strong id="stat-task-value">—</strong><small id="stat-task-detail">No active tasks</small></div>
+            <span id="stat-task-mark" class="overview-mark" aria-hidden="true">↗</span>
+          </article>
+          <article class="overview-card overview-room">
+            <span class="overview-icon" aria-hidden="true">#</span>
+            <div class="overview-copy"><span id="stat-room-label">Room activity</span><strong id="stat-room-value">—</strong><small id="stat-room-detail">Latest updates</small></div>
+            <span id="stat-room-mark" class="overview-mark" aria-hidden="true">✳</span>
+          </article>
+        </section>
+        <div id="notice" role="alert" hidden></div>
+        <div class="panels">
+          <section class="panel office-panel" id="office-panel" aria-labelledby="office-title">
+            <header class="panel-header"><div><h2 id="office-title">The floor</h2><p id="office-summary">Connecting to the workspace</p></div><span class="live" id="live"><span class="dot idle"></span> LOCAL</span></header>
+            <div id="scene" class="scene">
+              <div class="scene-label" aria-hidden="true"><span id="scene-level">FLOOR 01</span><span id="scene-title">PIXEL PLAZA</span></div>
+              <canvas id="canvas" width="480" height="300" aria-hidden="true"></canvas>
+              <div id="floor-agents" aria-label="Agent desks"></div>
+            </div>
+            <footer class="legend">
+              <span><i class="dot working"></i> Working</span><span><i class="dot idle"></i> Idle</span><span><i class="dot blocked"></i> Blocked</span><span><i class="dot offline"></i> Offline</span>
+            </footer>
+          </section>
+          <section class="panel board-panel" id="board-panel" aria-labelledby="board-title" hidden>
+            <header class="panel-header"><div><h2 id="board-title">Task board</h2><p id="task-count">Work across the project</p></div><button class="primary" id="new-task" type="button">+ New task</button></header>
+            <div class="board" id="board"></div>
+          </section>
+          <section class="panel terminal-panel" id="terminal-panel" aria-labelledby="terminal-title" hidden>
+            <header class="panel-header terminal-header">
+              <div><h2 id="terminal-title">Agent terminal</h2><p id="terminal-status">Choose an agent and start a local session.</p></div>
+              <div class="terminal-controls">
+                <label class="sr-only" for="terminal-agent">Agent</label><select id="terminal-agent" aria-label="Terminal agent"></select>
+                <label class="sr-only" for="terminal-kind">Terminal profile</label><select id="terminal-kind" aria-label="Terminal profile"><option value="shell">PowerShell</option><option value="codex">Codex CLI</option><option value="claude">Claude Code</option><option value="kiro">Kiro CLI</option><option value="opencode">OpenCode</option></select>
+                <button class="primary" type="button" id="launch-terminal">Open terminal</button>
+                <button class="secondary" type="button" id="stop-terminal" disabled>Stop</button>
+              </div>
+            </header>
+            <div class="terminal-window"><div class="terminal-toolbar"><span class="terminal-lights" aria-hidden="true"><i></i><i></i><i></i></span><span id="terminal-caption">Local session · no terminal connected</span><span class="terminal-connection"><i class="dot offline" id="terminal-dot"></i><span id="terminal-connection">OFFLINE</span></span></div><div id="terminal-output" role="application" aria-label="Agent terminal. Keyboard input is sent to the selected local session."></div></div>
+          </section>
+          <section class="panel room" aria-labelledby="room-title">
+            <header class="panel-header room-header"><div><h2 id="room-title">Project room</h2><p id="room-subtitle">Team conversation</p></div><span class="room-icon" aria-hidden="true">#</span></header>
+            <div id="messages" class="messages" role="log" aria-label="Messages"></div>
+            <form class="composer" id="composer">
+              <div id="replying" class="replying" hidden><span></span><button id="cancel-reply" type="button" class="icon-button" aria-label="Cancel reply">×</button></div>
+              <label class="sr-only" for="recipient">Send to</label>
+              <select id="recipient" aria-label="Recipient"><option value="">Everyone · room only</option></select>
+              <div class="message-input"><label class="sr-only" for="message">Message</label><textarea rows="1" id="message" placeholder="Write a message…" maxlength="8000" required></textarea><button type="submit" title="Send message" aria-label="Send message" class="send">↑</button></div>
+            </form>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <dialog id="edit">
+    <form id="edit-form">
+      <div class="dialog-heading"><h2 id="dialog-title"></h2><button type="button" id="close-dialog" class="icon-button" aria-label="Close">×</button></div>
+      <div id="edit-fields"></div>
+      <div class="directory-control"><button id="choose-directory" type="button" class="secondary">Choose workspace folder</button><span id="directory-value">No project folder selected</span></div>
+      <div class="dialog-actions"><button type="button" id="cancel-dialog" class="secondary">Cancel</button><button type="submit" class="primary">Save</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
