@@ -38,7 +38,9 @@ async function createWindow(baseUrl) {
 app.whenReady().then(async () => {
   installRestrictions();
   const { createHub } = await import('./server.mjs');
-  hub = createHub({ database: resolve(app.getPath('userData'), 'pixel-hub.sqlite'), token: sessionToken, dataPath: app.getPath('userData'), demo: process.env.PIXEL_HUB_DEMO === '1' });
+  const demo = process.env.PIXEL_HUB_DEMO === '1';
+  const database = resolve(app.getPath('userData'), demo ? 'demo.sqlite' : 'pixel-hub.sqlite');
+  hub = createHub({ database, token: sessionToken, dataPath: app.getPath('userData'), demo });
   await new Promise((resolveListen, rejectListen) => {
     hub.server.once('error', rejectListen);
     hub.server.listen(0, '127.0.0.1', resolveListen);
