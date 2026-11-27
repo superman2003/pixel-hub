@@ -9,19 +9,8 @@ const pixels = (ctx, x, y, width, height, color) => {
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
 };
 
-const polygon = (ctx, points, fill, stroke) => {
-  ctx.beginPath();
-  ctx.moveTo(points[0][0], points[0][1]);
-  for (const [x, y] of points.slice(1)) ctx.lineTo(x, y);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-};
+const floorWidth = 640;
+const rugColors = { violet:'#e0d8f0', mint:'#c6e2d2', blue:'#d2e5ef', amber:'#f0dfac', rose:'#ecd1d8', cyan:'#c9e6e7' };
 
 function plant(ctx, x, y, scale = 1) {
   ctx.save();
@@ -79,52 +68,49 @@ function bookshelf(ctx, x, y) {
   pixels(ctx, x, y + 33, 48, 3, '#573950');
 }
 
-function drawWall(ctx) {
-  pixels(ctx, 0, 0, 480, 78, '#302d4b');
-  pixels(ctx, 0, 0, 480, 7, '#211f38');
-  pixels(ctx, 0, 72, 480, 7, '#756482');
-  pixels(ctx, 0, 78, 480, 3, '#3e3855');
-  windowPanel(ctx, 24, 16, 91, 43);
-  windowPanel(ctx, 134, 16, 91, 43);
-  windowPanel(ctx, 244, 16, 91, 43);
-  bookshelf(ctx, 407, 24);
-  pixels(ctx, 369, 24, 22, 38, '#26243f');
-  pixels(ctx, 372, 27, 16, 31, '#bd9a87');
-  pixels(ctx, 375, 30, 10, 19, '#726b89');
-  pixels(ctx, 374, 49, 12, 3, '#d3aa90');
-  pixels(ctx, 375, 32, 4, 4, '#f0c68f');
-  plant(ctx, 15, 79, .72);
-  plant(ctx, 468, 81, .88);
-}
-
-function drawFloor(ctx, height) {
-  pixels(ctx, 0, 81, 480, height - 81, '#b38e87');
-  for (let y = 82; y < height; y += 8) {
-    const row = Math.floor((y - 82) / 8);
-    const offset = row % 2 ? 14 : -6;
-    pixels(ctx, 0, y, 480, 1, '#987d7f');
-    for (let x = offset; x < 480; x += 28) {
-      pixels(ctx, x + 1, y + 1, 26, 6, row % 3 === 0 ? '#c3a096' : '#bb968d');
-      pixels(ctx, x + 4 + (row * 3) % 11, y + 3, 4, 1, '#dec0a8');
-      pixels(ctx, x, y + 1, 1, 6, '#9f8382');
+function drawRoom(ctx, height) {
+  pixels(ctx, 0, 0, floorWidth, height, '#e9e4d0');
+  for (let y = 38; y < height; y += 24) {
+    for (let x = 0; x < floorWidth; x += 24) {
+      pixels(ctx, x, y, 23, 23, (x+y)%48===0 ? '#e3dfca' : '#efead6');
+      pixels(ctx, x+5, y+7, 2, 1, '#d9d6c3');
     }
   }
-  polygon(ctx, [[163,137],[240,112],[317,137],[240,164]], '#8e7890');
-  polygon(ctx, [[175,137],[240,116],[305,137],[240,158]], '#b297a5');
-  for (let stripe = 0; stripe < 7; stripe++) {
-    pixels(ctx, 207 + stripe * 9, 136 + Math.abs(3 - stripe) * 2, 4, 2, '#ddbec0');
+  pixels(ctx, 0, 0, floorWidth, 34, '#b0cfcd');
+  pixels(ctx, 0, 30, floorWidth, 3, '#81a6a3');
+  pixels(ctx, 0, 34, floorWidth, 4, '#bfd3c6');
+  windowPanel(ctx, 70, 7, 92, 19);
+  windowPanel(ctx, 274, 7, 92, 19);
+  windowPanel(ctx, 478, 7, 92, 19);
+  bookshelf(ctx, 586, 13);
+  pixels(ctx, 14, 4, 23, 37, '#654839');
+  pixels(ctx, 16, 6, 19, 33, '#a7744f');
+  pixels(ctx, 18, 9, 15, 10, '#84a9ad');
+  pixels(ctx, 29, 26, 3, 2, '#f2d283');
+  plant(ctx, 18, 70, .72);
+  plant(ctx, 622, 70, .72);
+
+  const loungeY = height - 56;
+  pixels(ctx, 19, loungeY, 124, 40, '#c6dbcd');
+  pixels(ctx, 19, loungeY, 124, 2, '#9cbdad');
+  pixels(ctx, 29, loungeY+6, 76, 12, '#435f64');
+  pixels(ctx, 32, loungeY+7, 70, 10, '#6a9194');
+  pixels(ctx, 34, loungeY+17, 67, 5, '#55787d');
+  pixels(ctx, 62, loungeY+27, 39, 8, '#7d5a48');
+  pixels(ctx, 64, loungeY+26, 35, 7, '#c39266');
+  pixels(ctx, 76, loungeY+27, 8, 3, '#ede4cb');
+  plant(ctx, 127, loungeY+22, .62);
+
+  pixels(ctx, 478, loungeY, 144, 40, '#d7d8e4');
+  pixels(ctx, 478, loungeY, 144, 2, '#a9a9c3');
+  pixels(ctx, 501, loungeY+13, 68, 16, '#8b6653');
+  pixels(ctx, 504, loungeY+12, 62, 13, '#c79b71');
+  for (const x of [510,530,550]) {
+    pixels(ctx, x, loungeY+6, 10, 4, '#66848a');
+    pixels(ctx, x, loungeY+31, 10, 4, '#66848a');
+    pixels(ctx, x+1, loungeY+14, 8, 4, '#ece5d7');
   }
-  pixels(ctx, 18, height - 23, 76, 14, '#705969');
-  pixels(ctx, 21, height - 34, 68, 16, '#937886');
-  pixels(ctx, 25, height - 31, 56, 11, '#c39c9e');
-  pixels(ctx, 26, height - 17, 6, 9, '#534051');
-  pixels(ctx, 80, height - 17, 6, 9, '#534051');
-  pixels(ctx, 379, height - 32, 76, 24, '#71555a');
-  pixels(ctx, 383, height - 39, 68, 13, '#c69b88');
-  pixels(ctx, 386, height - 36, 28, 10, '#89667b');
-  pixels(ctx, 419, height - 36, 28, 10, '#8b6e8b');
-  plant(ctx, 107, height - 27, .72);
-  plant(ctx, 359, height - 25, .8);
+  plant(ctx, 603, loungeY+21, .69);
 }
 
 function drawAvatar(ctx, x, y, color, status, scale = 1) {
@@ -158,38 +144,31 @@ function drawAvatar(ctx, x, y, color, status, scale = 1) {
 }
 
 function drawDesk(ctx, x, y, agent, selected) {
-  const color = agent ? (palettes[agent.color] ?? palettes.violet) : palettes.violet;
-  const status = agent?.status ?? 'offline';
-  pixels(ctx, x - 43, y + 31, 86, 8, '#483b5460');
-  pixels(ctx, x - 10, y + 23, 20, 14, '#55465b');
-  pixels(ctx, x - 8, y + 24, 16, 9, '#7a657d');
-  pixels(ctx, x - 7, y + 32, 14, 5, '#44394f');
-  pixels(ctx, x - 29, y - 30, 58, 23, '#56414f');
-  pixels(ctx, x - 27, y - 29, 54, 19, selected ? '#d7a4cb' : '#c49b9b');
-  pixels(ctx, x - 25, y - 28, 50, 15, '#805d78');
-  pixels(ctx, x - 22, y - 25, 44, 10, status === 'offline' ? '#565d79' : '#769bad');
-  pixels(ctx, x - 19, y - 23, 18, 2, '#b0dad2');
-  pixels(ctx, x + 4, y - 22, 18, 2, '#9cc8ca');
-  pixels(ctx, x - 17, y - 18, 29, 1, '#dfb9c0');
-  pixels(ctx, x - 4, y - 7, 8, 8, '#594352');
-  pixels(ctx, x - 40, y, 80, 3, '#75525d');
-  pixels(ctx, x - 41, y + 3, 82, 15, selected ? '#f1d09a' : '#d4ad87');
-  pixels(ctx, x - 40, y + 4, 80, 2, '#f2d2a2');
-  pixels(ctx, x - 32, y + 9, 21, 5, '#715468');
-  pixels(ctx, x - 31, y + 8, 19, 3, '#baa0b1');
-  pixels(ctx, x + 20, y + 7, 9, 6, '#905a57');
-  pixels(ctx, x + 21, y + 4, 7, 5, '#e8c6a1');
-  pixels(ctx, x - 35, y + 18, 5, 19, '#59414e');
-  pixels(ctx, x + 30, y + 18, 5, 19, '#59414e');
-  if (agent) drawAvatar(ctx, x - 9, y + 22, agent.color, status, 1.02);
-  else pixels(ctx, x - 7, y + 24, 14, 7, '#4f4256');
-  if (status === 'working') {
-    pixels(ctx, x + 32, y - 35, 7, 7, '#f7d782');
-    pixels(ctx, x + 34, y - 33, 3, 3, '#fff0ac');
-  } else if (status === 'blocked') {
-    pixels(ctx, x + 32, y - 35, 7, 7, '#e88999');
-    pixels(ctx, x + 34, y - 33, 3, 3, '#ffe0d7');
+  const [light, shade, outline] = palettes[agent.color] ?? palettes.violet;
+  const rug = rugColors[agent.color] ?? rugColors.violet;
+  pixels(ctx, x-39, y-33, 78, 65, selected ? shade : '#bbc7b5');
+  pixels(ctx, x-37, y-31, 74, 61, rug);
+  pixels(ctx, x-37, y-31, 74, 2, light);
+  pixels(ctx, x-31, y+14, 66, 7, '#4f504e30');
+  pixels(ctx, x-27, y+3, 5, 13, '#72523f');
+  pixels(ctx, x+22, y+3, 5, 13, '#72523f');
+  pixels(ctx, x-30, y-10, 60, 17, '#875a42');
+  pixels(ctx, x-30, y-12, 60, 11, '#b77d54');
+  pixels(ctx, x-28, y-11, 56, 2, '#e1b384');
+  pixels(ctx, x-25, y+1, 15, 3, '#a57757');
+  pixels(ctx, x-20, y-18, 24, 8, '#44545c');
+  pixels(ctx, x-18, y-17, 20, 5, agent.status==='offline' ? '#879698' : '#b2dfd9');
+  pixels(ctx, x-13, y-15, 9, 1, '#e9f6ee');
+  pixels(ctx, x+15, y-15, 5, 5, '#f1e7ce');
+  pixels(ctx, x+20, y-14, 2, 2, '#f1e7ce');
+  if (agent.status==='offline') {
+    pixels(ctx, x-6, y-25, 14, 6, '#87989a');
+    pixels(ctx, x-4, y-24, 10, 3, '#a7b5b1');
+  } else {
+    drawAvatar(ctx, x-8, y-38, agent.color, agent.status, .85);
   }
+  pixels(ctx, x+24, y+10, 8, 5, outline);
+  pixels(ctx, x+25, y+10, 6, 3, shade);
 }
 
 export function avatar(color, status, className = 'ra-avatar') {
@@ -205,27 +184,26 @@ export function avatar(color, status, className = 'ra-avatar') {
 }
 
 export function drawOffice(canvas, agents, selected) {
-  const rows = Math.max(2, Math.ceil(agents.length / 3));
-  const height = 300 + (rows - 2) * 96;
-  canvas.width = 480;
+  const columns = 4;
+  const rows = Math.max(2, Math.ceil(agents.length/columns));
+  const height = 110 + rows*104 + 18;
+  canvas.width = floorWidth;
   canvas.height = height;
-  canvas.parentElement.style.aspectRatio = `480 / ${height}`;
+  const scene = canvas.parentElement;
+  scene.style.aspectRatio = `${floorWidth} / ${height}`;
+  scene.style.setProperty('--desk-width', 82/floorWidth*100+'%');
+  scene.style.setProperty('--desk-height', 64/height*100+'%');
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
-  pixels(ctx, 0, 0, 480, height, '#28243e');
-  drawWall(ctx);
-  drawFloor(ctx, height);
+  drawRoom(ctx, height);
 
-  const desks = [];
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < 3; column++) {
-      const index = row * 3 + column;
-      const x = 80 + column * 160;
-      const y = 119 + row * 94;
-      const agent = agents[index];
-      drawDesk(ctx, x, y, agent, agent?.id === selected);
-      if (agent) desks.push({ x: x / 480 * 100, y: (y + 45) / height * 100 });
-    }
-  }
-  return desks;
+  return agents.map((agent, index) => {
+    const column = index%columns;
+    const row = Math.floor(index/columns);
+    const count = Math.min(columns, agents.length-row*columns);
+    const x = floorWidth/2+(column-(count-1)/2)*131;
+    const y = 109+row*104;
+    drawDesk(ctx, x, y, agent, agent.id===selected);
+    return { x: x/floorWidth*100, y: (y+1)/height*100 };
+  });
 }

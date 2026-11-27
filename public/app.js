@@ -10,11 +10,11 @@ const stages = [
   { id:'done', en:'Complete', zh:'已完成' }
 ];
 const dictionary = {
-  'Pixel office':'像素办公室','Team presence':'团队状态','Open work':'未完成任务','Room activity':'房间动态','Demo workspace':'演示工作区',
+  'Conversation':'聊天','Collaboration graph':'协作关系图','Split view':'并排','Workspace view':'项目视图',
+  'Recent direct messages':'近期点对点消息','You':'你','Demo workspace':'演示工作区',
   'Teams':'团队','TEAMS':'团队','AGENTS':'Agent','Agent teams':'Agent 团队','New team':'+ 新建团队','Create a team':'新建团队','Edit team':'编辑团队',
   'Team name':'团队名称','Purpose':'团队目标','Members':'成员','No teams yet.':'还没有团队','No purpose set':'尚未填写目标','Send to team':'发送给团队','Choose a team member':'选择团队成员',
   'Delivered':'已送达','Replied':'已回复','Team handoff':'团队交接','Agents':'Agent','No other team members can receive this message.':'没有其他团队成员可接收此消息。',
-  'FLOOR 01':'第 01 层','PIXEL PLAZA':'像素广场','In motion':'进行中','Needs review':'待评审',
   'Agent workspace':'Agent 协作工作台','WORKSPACES':'项目','TEAM':'团队','Local hub':'本机工作区',
   'WORKSPACE':'工作区','LOCAL ONLY':'仅本机','Office':'像素办公室','Tasks':'任务看板','Terminal':'Agent 终端',
   'The floor':'办公室','Project room':'项目消息','Task board':'任务看板','Agent terminal':'Agent 终端',
@@ -38,7 +38,9 @@ const agentStatuses = {
   blocked:{en:'Blocked',zh:'受阻'}, offline:{en:'Offline',zh:'离线'}
 };
 let locale='zh', project=null, projects=[], agents=[], teams=[], messages=[], tasks=[], jobs=[], terminals=[];
-let selectedAgent='all', selectedTeam='all', view='office', replyTarget=null, eventSource=null, reconnectTimer=null;
+const viewLabels={ chat:'Conversation', office:'Office', graph:'Collaboration graph', teams:'Teams', board:'Tasks', terminal:'Terminal' };
+const viewIcons={ chat:'☷', office:'▦', graph:'◎', teams:'◈', board:'▤', terminal:'›_' };
+let selectedAgent='all', selectedTeam='all', view='office', splitView=true, replyTarget=null, eventSource=null, reconnectTimer=null;
 let terminal=null, fit=null, socket=null;
 const watchedJobs=new Set();
 const token=window.pixelHub?.token??new URLSearchParams(location.search).get('token');
@@ -55,6 +57,17 @@ async function api(path,body,method='POST'){
 }
 function message(text,success=false){
   $('notice').textContent=text;$('notice').hidden=false;$('notice').classList.toggle('notice-ok',success);
+}
+function selectAgent(id){
+  selectedAgent=id;
+  selectedTeam='all';
+  $('recipient').value=id==='all'?'':id;
+  clearReply();
+  render();
+}
+function clearReply(){
+  replyTarget=null;
+  $('replying').hidden=true;
 }
 function renderAgents(){
   const roster=[{id:'all',name:t('Everyone'),status:'idle'},...agents];
@@ -74,7 +87,8 @@ function renderAgents(){
     }
     const label=document.createElement('span');label.className='status-label';label.textContent=agent.id==='all'?'':statusText(agent.status);
     const dot=document.createElement('i');dot.className='dot '+(agent.id==='all'?'working':agent.status);
-    button.append(identity,label,dot);button.addEventListener('click',()=>{selectedAgent=agent.id;selectedTeam='all';if(agent.id!=='all')$('recipient').value=agent.id;render();});row.append(button);
+    button.append(identity,label,dot);button.addEventListener('click',()=>selectAgent(agent.id));row.append(button);
+    button.setAttribute('aria-pressed',String(selectedAgent===agent.id));
     const queued=messages.some(item=>item.recipient===agent.id&&!item.deliveredAt&&!item.repliedAt);
     const running=jobs.some(item=>item.agent===agent.id&&item.state==='running');
     if(agent.id!=='all'&&agent.backend==='codex'&&queued){
@@ -102,14 +116,76 @@ function renderAgents(){
 }
 function renderOffice(){
   const positions=drawOffice($('canvas'),agents,selectedAgent);
-  $('floor-agents').replaceChildren(...agents.map((agent,index)=>{
-    const point=positions[index],button=document.createElement('button');button.type='button';button.className='desk-agent'+(selectedAgent===agent.id?' selected':'');
-    button.style.left=point.x+'%';button.style.top=point.y+'%';button.title=agent.name+' · '+statusText(agent.status);
-    const dot=document.createElement('i');dot.className='dot '+agent.status;const name=document.createElement('span');name.textContent=agent.name;button.append(dot,name);
-    button.addEventListener('click',()=>{selectedAgent=agent.id;selectedTeam='all';$('recipient').value=agent.id;render();});return button;
+  $('floor-agents').replaceChildren(...agents.map((agent,index)=>memberControl(agent,positions[index],'desk-agent')));
+  $('office-summary').textContent=agents.length+(locale==='zh'?' 位 Agent':' agents');
+}
+function memberControl(agent,point,style){
+  const selected=selectedAgent===agent.id;
+  const button=document.createElement('button');
+  button.type='button';
+  button.className=style+(selected?' selected':'');
+  button.dataset.agent=agent.id;
+  button.style.left=point.x+'%';
+  button.style.top=point.y+'%';
+  button.title=[agent.name,agent.role,agent.id!=='all'&&statusText(agent.status)].filter(Boolean).join(' · ');
+  button.setAttribute('aria-label',button.title);
+  button.setAttribute('aria-pressed',String(selected));
+  const name=document.createElement('span');
+  name.textContent=agent.name;
+  if(style==='graph-agent')button.append(avatar(agent.color,agent.status,'graph-avatar'));
+  const dot=document.createElement('i');
+  dot.className='dot '+agent.status;
+  dot.setAttribute('aria-hidden','true');
+  button.append(dot,name);
+  button.addEventListener('click',()=>{
+    const container=button.parentElement;
+    selectAgent(agent.id);
+    container.querySelector('[data-agent="'+CSS.escape(agent.id)+'"]')?.focus({preventScroll:true});
+  });
+  return button;
+}
+function renderGraph(){
+  const nodes=[{id:'all',name:t('You'),color:'mint',status:'working'}, ...agents];
+  const ringCount=Math.ceil(nodes.length/10);
+  const side=Math.max(420, 200+ringCount*220);
+  const points=new Map(nodes.map((agent,index)=>{
+    const ring=Math.floor(index/10);
+    const count=Math.min(10,nodes.length-ring*10);
+    const angle=(index%10)/count*Math.PI*2-Math.PI/2;
+    const radius=side===420?side*.34:115+ring*90;
+    return [agent.id,{x:50+Math.cos(angle)*radius/side*100,y:50+Math.sin(angle)*radius/side*100}];
   }));
-  const count=status=>agents.filter(item=>item.status===status).length;
-  $('office-summary').textContent=agents.length+(locale==='zh'?' 位 Agent':' agents')+' · '+count('working')+' '+statusText('working')+' · '+count('idle')+' '+statusText('idle')+' · '+count('blocked')+' '+statusText('blocked');
+  const canvas=$('graph-lines');
+  canvas.width=side;canvas.height=side;
+  $('graph-map').style.setProperty('--graph-size',side+'px');
+  const ctx=canvas.getContext('2d');
+  const edges=new Map();
+  let directCount=0;
+  for(const {sender,recipient} of messages){
+    const from=sender==='you'?'all':sender;
+    if(!points.has(from)||!points.has(recipient)||from===recipient)continue;
+    const key=[from,recipient].sort().join('|');
+    const link=edges.get(key)??{from,recipient,count:0};
+    link.count++;
+    edges.set(key,link);
+    directCount++;
+  }
+  const reduced=selectedAgent!=='all';
+  const color=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  for(const {from,recipient,count} of edges.values()){
+    const start=points.get(from),end=points.get(recipient);
+    const selected=from===selectedAgent||recipient===selectedAgent;
+    ctx.beginPath();
+    ctx.moveTo(start.x/100*side,start.y/100*side);
+    ctx.lineTo(end.x/100*side,end.y/100*side);
+    ctx.strokeStyle=color;
+    ctx.globalAlpha=reduced?(selected ? .85 : .13):.45;
+    ctx.lineWidth=Math.min(7,1+Math.sqrt(count));
+    ctx.stroke();
+  }
+  const graph=$('graph-agents');
+  graph.replaceChildren(...nodes.map(agent=>memberControl(agent,points.get(agent.id),'graph-agent')));
+  $('graph-summary').textContent=t('Recent direct messages')+' · '+directCount;
 }
 function renderMessages(){
   const list=$('messages'),nearEnd=list.scrollHeight-list.scrollTop-list.clientHeight<48;
@@ -174,7 +250,7 @@ function renderTeams(){
     const icon=document.createElement('span');icon.className='team-icon';icon.setAttribute('aria-hidden','true');icon.textContent='◈';
     const name=document.createElement('span');name.textContent=team.name;
     const count=document.createElement('small');count.textContent=String(team.members.length).padStart(2,'0');
-    button.append(icon,name,count);button.addEventListener('click',()=>{selectedTeam=team.id;selectedAgent='all';switchView('teams');render();});return button;
+    button.append(icon,name,count);button.addEventListener('click',()=>{selectedTeam=team.id;selectedAgent='all';clearReply();switchView('teams');render();});return button;
   }));
   $('team-count').textContent=teams.length+(locale==='zh'?' 个团队':' teams')+' · '+agents.length+(locale==='zh'?' 位 Agent':' agents');
   if(!teams.length){const empty=document.createElement('p');empty.className='team-empty';empty.textContent=t('No teams yet.');$('team-grid').replaceChildren(empty);return;}
@@ -193,45 +269,24 @@ function renderTeams(){
     if(!team.members.length){const empty=document.createElement('span');empty.className='team-empty-members';empty.textContent=t('Choose a team member');roster.append(empty);}
     card.append(roster);
     const send=document.createElement('button');send.type='button';send.className='team-send';send.textContent=t('Send to team');
-    send.addEventListener('click',()=>{selectedTeam=team.id;selectedAgent='all';$('recipient').value='team:'+team.id;switchView('office');render();$('message').focus();});
+    send.addEventListener('click',()=>{selectedTeam=team.id;selectedAgent='all';clearReply();$('recipient').value='team:'+team.id;switchView('chat');render();$('message').focus();});
     card.append(send);return card;
   }));
 }
-function renderOverview(){
-  const working=agents.filter(agent=>agent.status==='working').length;
-  const idle=agents.filter(agent=>agent.status==='idle').length;
-  const blocked=agents.filter(agent=>agent.status==='blocked').length;
-  const openTasks=tasks.filter(task=>task.stage!=='done').length;
-  const inMotion=tasks.filter(task=>task.stage==='doing').length;
-  const review=tasks.filter(task=>task.stage==='review').length;
-  $('stat-agent-label').textContent=t('Team presence');
-  $('stat-agent-value').textContent=agents.length?String(working).padStart(2,'0')+'/'+String(agents.length).padStart(2,'0'):'00';
-  $('stat-agent-detail').textContent=working+' '+t('Working')+' · '+idle+' '+t('Idle')+(blocked?' · '+blocked+' '+t('Blocked'):'');
-  $('stat-agent-avatars').replaceChildren(...agents.slice(0,5).map(agent=>avatar(agent.color,agent.status)));
-  $('stat-task-label').textContent=t('Open work');
-  $('stat-task-value').textContent=String(openTasks).padStart(2,'0');
-  $('stat-task-detail').textContent=inMotion+' '+t('In motion')+' · '+review+' '+t('Needs review');
-  $('stat-room-label').textContent=t('Room activity');
-  $('stat-room-value').textContent=String(messages.length).padStart(2,'0');
-  $('stat-room-detail').textContent=locale==='zh'?'条最近消息':'recent messages';
-}
 function updatePageHeading(){
-  const titles={office:'Pixel office',teams:'Teams',board:'Tasks',terminal:'Terminal'};
-  const subtitles={
-    office:project?.description||(locale==='zh'?'让每位 Agent 都有清晰的位置。':'Your team, in one room.'),
-    teams:locale==='zh'?'组合成员，把工作一次交给整个团队。':'Group agents and hand work to the full team.',
-    board:locale==='zh'?'分配工作，并持续跟进每个进度。':'Assign work and follow each stage.',
-    terminal:locale==='zh'?'每位 Agent 的本机命令行会话。':'A local command session for each agent.'
-  };
-  $('page-title').textContent=t(titles[view]);
-  $('page-subtitle').textContent=subtitles[view];
+  $('page-title').textContent=t(viewLabels[view]);
+  $('page-subtitle').textContent=project?.description||'';
 }
 function render(){
   if(!project)return;
   $('breadcrumb').textContent=project.name;$('project-path').textContent=project.path||'';$('project-path').title=project.path||'';
-  updatePageHeading();renderOverview();renderProjects();renderTeams();renderAgents();renderOffice();renderMessages();renderBoard();
+  updatePageHeading();renderProjects();renderTeams();renderAgents();renderMessages();renderBoard();
+  if(view==='office')renderOffice();
+  if(view==='graph')renderGraph();
   $('terminal-status').textContent=terminals.length?terminals.map(item=>item.agent+': '+(item.running?t('Connected'):t('Offline'))).join(' · '):t('Choose an agent and start a local session.');
-  $('room-subtitle').textContent=project.name+' · '+t(messages.length?'latest team activity':'a new room');
+  const filter=agents.find(agent=>agent.id===selectedAgent)?.name??teams.find(team=>team.id===selectedTeam)?.name;
+  $('room-subtitle').textContent=filter?project.name+' · '+filter:project.name;
+  $('reset-room').hidden=!filter;
 }
 function updateConnection(online){
   $('connection').textContent=online?t('Connected · saved locally'):t('Reconnecting…');
@@ -239,7 +294,9 @@ function updateConnection(online){
   $('live').innerHTML='<span class="dot '+(online?'working':'offline')+'"></span> '+(online?'LIVE':'RECONNECTING');
 }
 async function refresh(){
+  const activeProject=project;
   const next=await api(room('/state'),undefined,'GET');
+  if(project!==activeProject)return;
   agents=next.agents;teams=next.teams||[];messages=next.messages;tasks=next.tasks;jobs=next.jobs||[];terminals=next.terminals||[];
   render();updateConnection(true);
 }
@@ -253,7 +310,7 @@ function listen(){
 }
 async function selectProject(next){
   if(next.id===project.id)return;
-  eventSource?.close();project=next;selectedAgent='all';selectedTeam='all';replyTarget=null;$('recipient').value='';
+  eventSource?.close();project=next;selectedAgent='all';selectedTeam='all';clearReply();$('recipient').value='';
   await refresh();listen();
 }
 function renderProjects(){
@@ -267,11 +324,24 @@ function renderProjects(){
 function switchView(next){
   view=next;
   updatePageHeading();
-  for(const [id,key] of [['office-panel','office'],['team-panel','teams'],['board-panel','board'],['terminal-panel','terminal']])$(id).hidden=key!==next;
-  for(const [id,key] of [['show-office','office'],['show-teams','teams'],['show-board','board'],['show-terminal','terminal']]){
-    $(id).classList.toggle('selected',key===next);$(id).setAttribute('aria-pressed',String(key===next));
+  const canSplit=next==='office'||next==='graph';
+  const showSplit=canSplit&&splitView;
+  $('panels').dataset.layout=showSplit?'split':'single';
+  const toggle=$('toggle-split');
+  toggle.hidden=!canSplit;
+  toggle.setAttribute('aria-pressed',String(showSplit));
+  for(const button of $('workspace-views').querySelectorAll('[data-view]')){
+    const active=button.dataset.view===next;
+    button.setAttribute('aria-pressed',String(active));
+    $(button.getAttribute('aria-controls')).hidden=!active&&!(showSplit&&button.dataset.view==='chat');
   }
-  if(next==='terminal')requestAnimationFrame(()=>{fit?.fit();if(!socket&&$('terminal-agent').value)connectTerminal().catch(error=>message(error.message));});
+  if(next==='office'&&project)renderOffice();
+  if(next==='graph'&&project)renderGraph();
+  if(next==='chat'||showSplit){
+    const list=$('messages');
+    if(list.scrollTop===0)list.scrollTop=list.scrollHeight;
+  }
+  if(next==='terminal')requestAnimationFrame(()=>fit?.fit());
 }
 function setReply(item){
   replyTarget=item;const sender=agents.find(agent=>agent.id===item.sender)?.name||(locale==='zh'?'你':'You');
@@ -356,13 +426,31 @@ async function connectTerminal(){
   await refresh();
 }
 function applyLanguage(){
+  document.documentElement.lang=locale==='zh'?'zh-CN':'en';
   const items=[
     ['.brand small','Agent workspace'],['.rail-section:not(.team-section):not(.agents-section) .rail-heading span','WORKSPACES'],['.team-section .rail-heading span','TEAMS'],['.agents-section .rail-heading span','AGENTS'],
     ['.rail-foot strong','Local hub'],['.breadcrumb span','WORKSPACE'],['#desktop-mark','LOCAL ONLY'],
-    ['#office-title','The floor'],['#room-title','Project room'],['#team-title','Agent teams'],['#board-title','Task board'],['#terminal-title','Agent terminal']
+    ['#office-title','The floor'],['#room-title','Project room'],['#graph-title','Collaboration graph'],
+    ['#team-title','Agent teams'],['#board-title','Task board'],['#terminal-title','Agent terminal'],['#reset-room','Everyone']
   ];
   for(const [selector,key] of items){const element=document.querySelector(selector);if(element)element.textContent=t(key);}
-  $('show-office').textContent='▦ '+t('Office');$('show-teams').textContent='◈ '+t('Teams');$('show-board').textContent='▤ '+t('Tasks');$('show-terminal').textContent='›_ '+t('Terminal');
+  $('workspace-views').setAttribute('aria-label',t('Workspace view'));
+  for(const button of $('workspace-views').querySelectorAll('[data-view]')){
+    const icon=document.createElement('span');
+    icon.textContent=viewIcons[button.dataset.view];
+    icon.setAttribute('aria-hidden','true');
+    button.replaceChildren(icon,t(viewLabels[button.dataset.view]));
+  }
+  $('toggle-split').textContent=t('Split view');
+  for(const legend of document.querySelectorAll('.legend')){
+    legend.replaceChildren(...Object.keys(agentStatuses).map(status=>{
+      const label=document.createElement('span'),dot=document.createElement('i');
+      dot.className='dot '+status;
+      dot.setAttribute('aria-hidden','true');
+      label.append(dot,statusText(status));
+      return label;
+    }));
+  }
   $('change-project-path').title=t('Choose a project folder');$('change-project-path').setAttribute('aria-label',$('change-project-path').title);
   $('mode-label').textContent=t('Demo workspace');
   $('launch-terminal').textContent=locale==='zh'?'打开终端':'Open terminal';$('stop-terminal').textContent=t('Stop');$('new-task').textContent=t('New task');
@@ -375,16 +463,18 @@ function applyLanguage(){
   $('recipient').options[0].text=t('Everyone · room only');$('message').placeholder=t('Write a message…');
   $('cancel-reply').setAttribute('aria-label',t('Cancel reply'));
   $('terminal-output').setAttribute('aria-label',locale==='zh'?'Agent 终端，键盘输入发送到所选本机会话。':'Agent terminal. Keyboard input is sent to the selected local session.');
-  $('scene-level').textContent=t('FLOOR 01');$('scene-title').textContent=t('PIXEL PLAZA');
-  $('stat-agent-label').textContent=t('Team presence');$('stat-task-label').textContent=t('Open work');$('stat-room-label').textContent=t('Room activity');
   updatePageHeading();
   if(project)render();
 }
 function setupEvents(){
-  $('show-office').addEventListener('click',()=>switchView('office'));
-  $('show-teams').addEventListener('click',()=>switchView('teams'));
-  $('show-board').addEventListener('click',()=>switchView('board'));
-  $('show-terminal').addEventListener('click',()=>switchView('terminal'));
+  for(const button of $('workspace-views').querySelectorAll('[data-view]')){
+    button.addEventListener('click',()=>switchView(button.dataset.view));
+  }
+  $('toggle-split').addEventListener('click',()=>{
+    splitView=!splitView;
+    switchView(view);
+  });
+  $('reset-room').addEventListener('click',()=>{selectAgent('all');$('message').focus();});
   $('theme-toggle').addEventListener('click',()=>{
     const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';
     document.documentElement.dataset.theme=theme;try{localStorage.setItem('pixel-hub-theme',theme);}catch{}
@@ -410,7 +500,7 @@ function setupEvents(){
   $('new-team').addEventListener('click',createTeam);$('new-team-card').addEventListener('click',createTeam);
   $('new-task').addEventListener('click',()=>editTask());
   $('close-dialog').addEventListener('click',()=>$('edit').close());$('cancel-dialog').addEventListener('click',()=>$('edit').close());
-  $('cancel-reply').addEventListener('click',()=>{replyTarget=null;$('replying').hidden=true;});
+  $('cancel-reply').addEventListener('click',clearReply);
   $('terminal-agent').addEventListener('change',()=>{if(view==='terminal')connectTerminal().catch(error=>message(error.message));});
   $('launch-terminal').addEventListener('click',()=>connectTerminal().catch(error=>message(error.message)));
   $('stop-terminal').addEventListener('click',async()=>{
@@ -422,7 +512,7 @@ function setupEvents(){
     const target=$('recipient').value;
     const payload={body,...(target.startsWith('team:')?{team:target.slice(5)}:target?{recipient:target}:{}),...(replyTarget?{replyTo:replyTarget.id}:{})};
     const button=$('composer').querySelector('[type=submit]');button.disabled=true;
-    try{await api(room('/messages'),payload);$('message').value='';$('message').style.height='auto';replyTarget=null;$('replying').hidden=true;await refresh();}
+    try{await api(room('/messages'),payload);$('message').value='';$('message').style.height='auto';clearReply();await refresh();$('messages').scrollTop=$('messages').scrollHeight;}
     catch(error){message(error.message);}finally{button.disabled=false;}
   });
   $('message').addEventListener('input',event=>{const field=event.currentTarget;field.style.height='auto';field.style.height=Math.min(field.scrollHeight,130)+'px';});

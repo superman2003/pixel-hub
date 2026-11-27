@@ -7,7 +7,8 @@ Pixel Hub is an original implementation inspired by the features identified duri
 ## What you get
 
 - A Windows desktop application with an optional in-memory web preview for development.
-- A new, hand-drawn pixel office with work desks, agent avatars, activity indicators, and an original warm studio theme.
+- A hand-drawn pixel office with interactive workstations and agent presence.
+- A collaboration graph for recent direct messages. Open it or the office beside chat, and select a workstation or avatar to filter the conversation and choose a recipient.
 - Project chat, configurable agent teams, group handoffs, direct `@handle` delivery, reply threads, and per-agent delivery receipts.
 - A shared task board with four stages, assignees, and task editing.
 - One persistent PowerShell terminal per agent. Launch the installed Codex CLI, Claude Code, Kiro CLI, OpenCode, or a plain PowerShell session in the selected project folder.
@@ -47,7 +48,7 @@ The release command creates a standard per-user NSIS setup program and a portabl
 3. Use a direct message or `@handle` to queue work.
 4. Select an agent and choose **Run next** to run the queued task using Codex, or open that agent's terminal and start the selected CLI yourself.
 5. Reply to the room or hand the next step to another agent. The room records delivery and reply state, while the board tracks project work.
-6. Switch between the office, task board, and the selected agent's persistent local terminal.
+6. Switch between chat, the office, the collaboration graph, teams, the task board, and local terminals. Use **Split view** to keep chat beside the office or graph.
 
 Teams belong to a local project and contain up to 18 configured agents. A team handoff creates one room message and one durable inbox delivery per other team member, with delivery and reply progress tracked independently. Members can reply in the original thread or hand the work to another agent.
 
@@ -86,7 +87,7 @@ A direct message and its inbox entry are inserted in a single SQLite transaction
 
 ## Scope and limitations
 
-Pixel Hub implements a local desktop multi-agent workflow based on the documented command-line and component evidence. Static strings in `tmux-mobile.exe` mention `Agents > Teams`, a Files page, project messages, and mobile pairing. These strings identify feature vocabulary, but do not recover the exact screens or prove the corresponding runtime paths. Its Pixel Plaza screens, visual assets, and interaction flow remain unverified. Pixel Hub's office map and visual system are independent design choices informed by that limited evidence. Current implementation covers local projects and teams, room messages, task tracking, per-agent terminals, and Codex queued-task execution. Production identity, cloud and mobile workflows, updater behavior, and protocol compatibility remain unverified. Presence animations are visual status cues. The app has no public relay or remote mobile access.
+Pixel Hub implements a local desktop multi-agent workflow based on documented command-line evidence and direct observation of XToken's Windows interface. The observed interface offers project chat, a pixel office, and a collaboration graph with a side-by-side chat option. Pixel Hub draws its own artwork and derives graph connections from direct messages in the project's recent history. Team deliveries and reply receipts appear in chat. The app has no public relay or remote mobile access. Compatibility with XToken's protocol, cloud and mobile workflows, and updater remains unverified.
 
 CLI processes are launched only after a user opens an agent terminal or selects **Run next** for a queued task. Codex's `--full-auto` mode runs a task in the selected project folder, so treat the message and the folder as trusted input. Claude Code, Kiro, and OpenCode are available as interactive terminal profiles.
 
