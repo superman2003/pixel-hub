@@ -20,8 +20,12 @@
         <div class="rail-heading"><span>WORKSPACES</span><button class="icon-button" id="new-project" type="button" title="New workspace" aria-label="New workspace">+</button></div>
         <div id="projects" class="projects"></div>
       </div>
-      <div class="rail-section team">
-        <div class="rail-heading"><span>TEAM</span><button class="icon-button" id="new-agent" type="button" title="Add an agent" aria-label="Add an agent">+</button></div>
+      <div class="rail-section team-section">
+        <div class="rail-heading"><span>TEAMS</span><button class="icon-button" id="new-team" type="button" title="New team" aria-label="New team">+</button></div>
+        <div id="teams" class="teams-list"></div>
+      </div>
+      <div class="rail-section agents-section">
+        <div class="rail-heading"><span>AGENTS</span><button class="icon-button" id="new-agent" type="button" title="Add an agent" aria-label="Add an agent">+</button></div>
         <div id="agents" class="agents"></div>
       </div>
       <div class="rail-foot"><span id="connection-dot" class="dot offline"></span><span><strong>Local hub</strong><small id="connection">Connecting…</small></span></div>
@@ -41,6 +45,7 @@
           <div><h1 id="page-title">Pixel office</h1><p id="page-subtitle">Your team, in one room.</p></div>
           <div class="navigation" aria-label="Workspace view">
             <button type="button" id="show-office" class="selected" aria-pressed="true"><span aria-hidden="true">▦</span> Office</button>
+            <button type="button" id="show-teams" aria-pressed="false"><span aria-hidden="true">◈</span> Teams</button>
             <button type="button" id="show-board" aria-pressed="false"><span aria-hidden="true">▤</span> Tasks</button>
             <button type="button" id="show-terminal" aria-pressed="false"><span aria-hidden="true">›_</span> Terminal</button>
           </div>
@@ -79,6 +84,10 @@
             <header class="panel-header"><div><h2 id="board-title">Task board</h2><p id="task-count">Work across the project</p></div><button class="primary" id="new-task" type="button">+ New task</button></header>
             <div class="board" id="board"></div>
           </section>
+          <section class="panel team-panel" id="team-panel" aria-labelledby="team-title" hidden>
+            <header class="panel-header"><div><h2 id="team-title">Agent teams</h2><p id="team-count">Teams in this workspace</p></div><button class="primary" id="new-team-card" type="button">+ New team</button></header>
+            <div class="team-grid" id="team-grid"></div>
+          </section>
           <section class="panel terminal-panel" id="terminal-panel" aria-labelledby="terminal-title" hidden>
             <header class="panel-header terminal-header">
               <div><h2 id="terminal-title">Agent terminal</h2><p id="terminal-status">Choose an agent and start a local session.</p></div>
@@ -109,7 +118,7 @@
     <form id="edit-form">
       <div class="dialog-heading"><h2 id="dialog-title"></h2><button type="button" id="close-dialog" class="icon-button" aria-label="Close">×</button></div>
       <div id="edit-fields"></div>
-      <div class="directory-control"><button id="choose-directory" type="button" class="secondary">Choose workspace folder</button><span id="directory-value">No project folder selected</span></div>
+      <div class="directory-control" id="directory-control"><button id="choose-directory" type="button" class="secondary">Choose workspace folder</button><span id="directory-value">No project folder selected</span></div>
       <div class="dialog-actions"><button type="button" id="cancel-dialog" class="secondary">Cancel</button><button type="submit" class="primary">Save</button></div>
     </form>
   </dialog>

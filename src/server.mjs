@@ -127,7 +127,7 @@ export function createHub({ database = ':memory:', demo = false, token = null, d
         return json(updated);
       }
 
-      const match = url.pathname.match(/^\/api\/projects\/([a-z0-9-]+)\/(state|events|messages|agents|tasks)(?:\/([a-z0-9-]+))?(?:(?:\/(inbox|status|ack|run))|(?:\/terminal\/(start|stop)))?$/);
+      const match = url.pathname.match(/^\/api\/projects\/([a-z0-9-]+)\/(state|events|messages|agents|teams|tasks)(?:\/([a-z0-9-]+))?(?:(?:\/(inbox|status|ack|run))|(?:\/terminal\/(start|stop)))?$/);
       if (!match) throw new HttpError(404, 'Not found.');
       const [, project, resource, id, action, terminalAction] = match;
       store.requireProject(project);
@@ -153,6 +153,8 @@ export function createHub({ database = ':memory:', demo = false, token = null, d
         demoResponse(project, result);
       } else if (resource === 'agents' && method === 'POST' && !id) {
         result = store.register(project, input);
+      } else if (resource === 'teams' && !action && ((method === 'POST' && !id) || (method === 'PATCH' && id))) {
+        result = store.saveTeam(project, input, id);
       } else if (resource === 'agents' && method === 'POST' && action === 'status') {
         store.changeStatus(project, id, input.status);
       } else if (resource === 'agents' && method === 'POST' && action === 'ack') {

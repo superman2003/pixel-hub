@@ -38,6 +38,20 @@ export class Store {
         backend TEXT NOT NULL DEFAULT 'codex',
         PRIMARY KEY(project, id)
       );
+      CREATE TABLE IF NOT EXISTS teams (
+        project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, name TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT '',
+        created INTEGER NOT NULL,
+        PRIMARY KEY(project, id)
+      );
+      CREATE TABLE IF NOT EXISTS team_members (
+        project TEXT NOT NULL,
+        team TEXT NOT NULL,
+        agent TEXT NOT NULL,
+        PRIMARY KEY(project, team, agent),
+        FOREIGN KEY(project, team) REFERENCES teams(project, id) ON DELETE CASCADE,
+        FOREIGN KEY(project, agent) REFERENCES agents(project, id) ON DELETE CASCADE
+      );
       CREATE TABLE IF NOT EXISTS messages (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
         project TEXT NOT NULL REFERENCES projects(id), sender TEXT NOT NULL,
@@ -53,17 +67,21 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS messages_by_project ON messages(project, seq);
       CREATE INDEX IF NOT EXISTS deliveries_by_agent ON deliveries(agent, message);
+      CREATE INDEX IF NOT EXISTS team_members_by_agent ON team_members(project, agent);
     `);
     const projectColumns = new Set(this.db.prepare('PRAGMA table_info(projects)').all().map(column => column.name));
     if (!projectColumns.has('path')) this.db.exec("ALTER TABLE projects ADD COLUMN path TEXT NOT NULL DEFAULT ''");
     const agentColumns = new Set(this.db.prepare('PRAGMA table_info(agents)').all().map(column => column.name));
     if (!agentColumns.has('backend')) this.db.exec("ALTER TABLE agents ADD COLUMN backend TEXT NOT NULL DEFAULT 'codex'");
+    const messageColumns = new Set(this.db.prepare('PRAGMA table_info(messages)').all().map(column => column.name));
+    if (!messageColumns.has('recipientTeam')) this.db.exec('ALTER TABLE messages ADD COLUMN recipientTeam TEXT');
     if (!this.projects().length) {
       this.db.prepare('INSERT INTO projects (id, name, description, path) VALUES (?, ?, ?, ?)').run('studio', 'Studio North', 'Product engineering', process.cwd());
       roles.forEach((role, index) => this.register('studio', { id: role.toLowerCase(), name: role, role, color: colors[index] }));
       if (demo) this.seedDemo();
-    } else if (demo && !this.db.prepare('SELECT 1 FROM messages WHERE project=? LIMIT 1').get('studio')) {
-      this.seedDemo();
+    } else if (demo) {
+      if (!this.db.prepare('SELECT 1 FROM messages WHERE project=? LIMIT 1').get('studio')) this.seedDemo();
+      else if (!this.db.prepare('SELECT 1 FROM teams WHERE project=? LIMIT 1').get('studio')) this.seedDemoTeams();
     }
   }
 
@@ -111,6 +129,10 @@ export class Store {
     if (!this.db.prepare('SELECT id FROM agents WHERE project=? AND id=?').get(project, id)) throw new HttpError(404, 'Agent not found.');
   }
 
+  requireTeam(project, id) {
+    if (!this.db.prepare('SELECT id FROM teams WHERE project=? AND id=?').get(project, id)) throw new HttpError(404, 'Team not found.');
+  }
+
   register(project, input) {
     this.requireProject(project);
     const id = required(input.id, 'Agent ID', 32).toLowerCase();
@@ -136,6 +158,58 @@ export class Store {
     this.db.prepare('UPDATE agents SET status=?, updated=? WHERE project=? AND id=?').run(status, Date.now(), project, agent);
   }
 
+  saveTeam(project, input, id) {
+    this.requireProject(project);
+    const current = id && this.db.prepare('SELECT * FROM teams WHERE project=? AND id=?').get(project, id);
+    if (id && !current) throw new HttpError(404, 'Team not found.');
+    const name = required(input.name ?? current?.name, 'Team name', 55);
+    const purpose = typeof input.purpose === 'string' ? input.purpose.trim().slice(0, 120) : current?.purpose ?? '';
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'team';
+    const teamId = id ?? slug + '-' + randomUUID().slice(0, 8);
+    const members = input.members === undefined
+      ? this.db.prepare('SELECT agent FROM team_members WHERE project=? AND team=? ORDER BY rowid').all(project, teamId).map(member => member.agent)
+      : input.members;
+    if (!Array.isArray(members) || members.length > 18 || members.some(member => typeof member !== 'string')) {
+      throw new HttpError(400, 'Choose up to 18 valid team members.');
+    }
+    const uniqueMembers = [...new Set(members)];
+    uniqueMembers.forEach(member => this.requireAgent(project, member));
+    const created = current?.created ?? Date.now();
+    this.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO teams (project, id, name, purpose, created) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(project, id) DO UPDATE SET name=excluded.name, purpose=excluded.purpose
+      `).run(project, teamId, name, purpose, created);
+      this.db.prepare('DELETE FROM team_members WHERE project=? AND team=?').run(project, teamId);
+      const addMember = this.db.prepare('INSERT INTO team_members (project, team, agent) VALUES (?, ?, ?)');
+      uniqueMembers.forEach(member => addMember.run(project, teamId, member));
+    });
+    return this.teams(project).find(team => team.id === teamId);
+  }
+
+  teams(project) {
+    this.requireProject(project);
+    const rows = this.db.prepare(`
+      SELECT t.id, t.name, t.purpose, t.created,
+        a.id AS agentId, a.name AS agentName, a.role, a.color, a.status, a.backend
+      FROM teams t LEFT JOIN team_members tm ON tm.project=t.project AND tm.team=t.id
+      LEFT JOIN agents a ON a.project=tm.project AND a.id=tm.agent
+      WHERE t.project=? ORDER BY t.rowid, tm.rowid
+    `).all(project);
+    const teams = new Map();
+    for (const row of rows) {
+      let team = teams.get(row.id);
+      if (!team) {
+        team = { id: row.id, name: row.name, purpose: row.purpose, created: row.created, members: [] };
+        teams.set(row.id, team);
+      }
+      if (row.agentId) team.members.push({
+        id: row.agentId, name: row.agentName, role: row.role, color: row.color, status: row.status, backend: row.backend
+      });
+    }
+    return [...teams.values()];
+  }
+
   send(project, input, sender = 'you', timestamp = Date.now()) {
     this.requireProject(project);
     if (sender !== 'you') this.requireAgent(project, required(sender, 'Sender', 32));
@@ -144,9 +218,12 @@ export class Store {
     const previous = replyTo && this.db.prepare('SELECT * FROM messages WHERE project=? AND id=?').get(project, replyTo);
     if (replyTo && !previous) throw new HttpError(404, 'Original message not found.');
     const mention = input.literal === true ? null : body.match(/^@([a-z][a-z0-9-]*)(?:\s|$)/i)?.[1]?.toLowerCase();
-    const target = input.recipient ?? mention ?? (sender === 'you' && previous?.sender !== 'you' ? previous?.sender : null);
+    const teamId = input.team == null ? null : required(input.team, 'Team ID', 32).toLowerCase();
+    if (teamId && (input.recipient || mention)) throw new HttpError(400, 'Choose either an agent or a team recipient.');
+    const target = teamId ? null : input.recipient ?? mention ?? (sender === 'you' && previous?.sender !== 'you' ? previous?.sender : null);
     const recipient = target === null ? null : required(target, 'Recipient', 32).toLowerCase();
     if (recipient !== null) this.requireAgent(project, recipient);
+    if (teamId) this.requireTeam(project, teamId);
     if (recipient === sender) throw new HttpError(400, 'Choose another agent as the recipient.');
     return this.transaction(() => {
       if (previous && sender !== 'you') {
@@ -158,9 +235,14 @@ export class Store {
         if (saved) return saved;
       }
       const id = randomUUID();
-      this.db.prepare('INSERT INTO messages (id, project, sender, recipient, body, replyTo, ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(id, project, sender, recipient, body, replyTo, timestamp);
-      if (recipient) this.db.prepare('INSERT INTO deliveries (message, agent) VALUES (?, ?)').run(id, recipient);
+      this.db.prepare('INSERT INTO messages (id, project, sender, recipient, recipientTeam, body, replyTo, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, project, sender, recipient, teamId, body, replyTo, timestamp);
+      const recipients = teamId
+        ? this.db.prepare('SELECT agent FROM team_members WHERE project=? AND team=? ORDER BY rowid').all(project, teamId).map(member => member.agent).filter(member => member !== sender)
+        : recipient ? [recipient] : [];
+      if (teamId && !recipients.length) throw new HttpError(409, 'This team has no other members to receive the message.');
+      const addDelivery = this.db.prepare('INSERT INTO deliveries (message, agent) VALUES (?, ?)');
+      recipients.forEach(member => addDelivery.run(id, member));
       if (previous && sender !== 'you') {
         this.db.prepare('UPDATE deliveries SET deliveredAt=coalesce(deliveredAt, ?), repliedAt=? WHERE message=? AND agent=?')
           .run(timestamp, timestamp, previous.id, sender);
@@ -207,23 +289,35 @@ export class Store {
     this.requireProject(project);
     const agents = this.db.prepare('SELECT * FROM agents WHERE project=? ORDER BY rowid').all(project);
     const messages = this.db.prepare(`
-      SELECT m.*, d.deliveredAt, d.repliedAt FROM messages m LEFT JOIN deliveries d ON d.message=m.id
+      SELECT m.*, d.deliveredAt, d.repliedAt,
+        (SELECT count(*) FROM deliveries all_d WHERE all_d.message=m.id) AS deliveryCount,
+        (SELECT count(*) FROM deliveries done_d WHERE done_d.message=m.id AND done_d.deliveredAt IS NOT NULL) AS deliveredCount,
+        (SELECT count(*) FROM deliveries reply_d WHERE reply_d.message=m.id AND reply_d.repliedAt IS NOT NULL) AS repliedCount
+      FROM messages m LEFT JOIN deliveries d ON d.message=m.id AND d.agent=m.recipient
       WHERE m.project=? ORDER BY seq DESC LIMIT 100
     `).all(project).reverse();
     const tasks = this.db.prepare('SELECT * FROM tasks WHERE project=? ORDER BY ts').all(project);
-    return { agents, messages, tasks };
+    return { agents, teams: this.teams(project), messages, tasks };
   }
 
   seedDemo() {
     ['working','idle','working','working','idle','blocked'].forEach((status, i) => this.changeStatus('studio', roles[i].toLowerCase(), status));
+    this.seedDemoTeams();
+    const quality = this.teams('studio').find(team => team.name === 'Quality');
     const now = Date.now();
     this.send('studio', { body: 'The room is set up. Let’s get the first build ready for review.' }, 'coordinator', now - 11 * 60000);
     this.send('studio', { body: 'The event model is ready. I’ll put the open decisions on the board.' }, 'architect', now - 8 * 60000);
     const task = this.send('studio', { body: 'Could you prepare a test run for the activity feed?', recipient: 'tester' }, 'frontend', now - 4 * 60000);
     this.send('studio', { body: 'Waiting on sample events. I’ll pick it up once those are available.', replyTo: task.id }, 'tester', now - 2 * 60000);
+    this.send('studio', { body: 'Please review the activity feed and release checklist.', team: quality.id }, 'coordinator', now - 1 * 60000);
     this.saveTask('studio', { title: 'Document the event model', stage: 'done', assignee: 'architect' });
     this.saveTask('studio', { title: 'Build the activity feed', stage: 'doing', assignee: 'frontend' });
     this.saveTask('studio', { title: 'Run the workspace smoke test', stage: 'review', assignee: 'tester' });
     this.saveTask('studio', { title: 'Review the first release', stage: 'todo', assignee: 'reviewer' });
+  }
+
+  seedDemoTeams() {
+    this.saveTeam('studio', { name: 'Product build', purpose: 'Coordinate product changes from design to implementation.', members: ['coordinator','architect','frontend','backend'] });
+    this.saveTeam('studio', { name: 'Quality', purpose: 'Review changes and validate release readiness.', members: ['reviewer','tester'] });
   }
 }

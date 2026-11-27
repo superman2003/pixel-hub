@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { get } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import { Store, HttpError } from '../src/store.mjs';
 import { createHub } from '../src/server.mjs';
 import { TerminalManager } from '../src/terminals.mjs';
@@ -58,6 +59,33 @@ test('a reply can hand off to a second agent',()=>{
     assert.equal(store.inbox('studio','tester').length,0);
   } finally { store.close(); }
 });
+test('a team handoff creates one thread with independent member deliveries',()=>{
+  const store=memoryStore();
+  try {
+    const team=store.saveTeam('studio',{name:'Release crew',purpose:'Review and validate the release.',members:['reviewer','tester']});
+    const message=store.send('studio',{body:'Check the release candidate.',team:team.id});
+    assert.equal(message.recipient,null);
+    assert.equal(message.recipientTeam,team.id);
+    assert.deepEqual(store.inbox('studio','reviewer').map(item=>item.id),[message.id]);
+    assert.deepEqual(store.inbox('studio','tester').map(item=>item.id),[message.id]);
+    assert.equal(store.inbox('studio','frontend').length,0);
+    store.acknowledge('studio','reviewer',message.id);
+    store.send('studio',{body:'The package is ready.',replyTo:message.id},'reviewer');
+    const snapshot=store.snapshot('studio');
+    const grouped=snapshot.messages.find(item=>item.id===message.id);
+    assert.equal(grouped.deliveryCount,2);
+    assert.equal(grouped.deliveredCount,1);
+    assert.equal(grouped.repliedCount,1);
+    assert.deepEqual(snapshot.teams.find(item=>item.id===team.id).members.map(member=>member.id),['reviewer','tester']);
+    const updated=store.saveTeam('studio',{name:'Release crew',purpose:'One owner for validation.',members:['tester']},team.id);
+    assert.deepEqual(updated.members.map(member=>member.id),['tester']);
+    const nextMessage=store.send('studio',{body:'Recheck the package.',team:team.id});
+    assert.equal(store.inbox('studio','reviewer').some(item=>item.id===nextMessage.id),false);
+    assert.equal(store.inbox('studio','tester').some(item=>item.id===nextMessage.id),true);
+    assert.equal(store.inbox('studio','tester').some(item=>item.id===message.id),true);
+    assert.throws(()=>store.send(store.createProject({name:'Another project'}).id,{body:'Cross-project team message',team:team.id}),error=>error instanceof HttpError&&error.status===404);
+  } finally { store.close(); }
+});
 test('registration is project-local and rejects a cross-project over-cap write safely',()=>{
   const store=memoryStore();
   try {
@@ -95,6 +123,27 @@ test('the local HTTP API checks origin, scopes a message handoff and publishes u
     const pending=await inbox.json();
     assert.equal(pending.length,1);
     assert.equal(pending[0].body,'@tester Please validate the release.');
+    const teamResponse=await fetch(base+'/api/projects/studio/teams',{
+      method:'POST',headers:{Origin:base,'Content-Type':'application/json'},
+      body:JSON.stringify({name:'Quality team',purpose:'Review and validate',members:['reviewer','tester']})
+    });
+    assert.equal(teamResponse.status,201);
+    const team=await teamResponse.json();
+    const groupMessage=await fetch(base+'/api/projects/studio/messages',{
+      method:'POST',headers:{Origin:base,'Content-Type':'application/json'},
+      body:JSON.stringify({body:'Review the release candidate.',team:team.id})
+    });
+    assert.equal(groupMessage.status,201);
+    const reviewerInbox=await fetch(base+'/api/projects/studio/agents/reviewer/inbox');
+    assert.equal((await reviewerInbox.json()).some(message=>message.recipientTeam===team.id),true);
+    const teamUpdate=await fetch(base+'/api/projects/studio/teams/'+encodeURIComponent(team.id),{
+      method:'PATCH',headers:{Origin:base,'Content-Type':'application/json'},
+      body:JSON.stringify({name:'Validation team',purpose:'One release owner',members:['tester']})
+    });
+    assert.equal(teamUpdate.status,200);
+    assert.deepEqual((await teamUpdate.json()).members.map(agent=>agent.id),['tester']);
+    const reviewerStillHasOriginal=await fetch(base+'/api/projects/studio/agents/reviewer/inbox');
+    assert.equal((await reviewerStillHasOriginal.json()).some(message=>message.recipientTeam===team.id),true);
     const notice=await reader.read();
     assert.match(new TextDecoder().decode(notice.value),/event: update/);
     await reader.cancel();
@@ -113,10 +162,41 @@ test('demo data and acknowledged handoffs survive reopening SQLite',async()=>{
     store.acknowledge('studio','reviewer',pending.id);
     store.close();
     store=new Store(file);
-    assert.equal(store.inbox('studio','reviewer').length,0);
+    assert.equal(store.inbox('studio','reviewer').some(message=>message.id===pending.id),false);
     assert.equal(store.snapshot('studio').messages.find(message=>message.id===pending.id).deliveredAt!==null,true);
   } finally {
     store.close();
+    rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});
+  }
+});
+
+test('existing project databases gain team support without rewriting messages',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'pixel-hub-migrate-'));
+  const file=join(dir,'legacy.sqlite');
+  let legacy=new DatabaseSync(file);
+  legacy.exec(`
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, path TEXT NOT NULL DEFAULT '');
+    CREATE TABLE agents (project TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, color TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'offline', updated INTEGER NOT NULL, PRIMARY KEY(project,id));
+    CREATE TABLE messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, project TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT, body TEXT NOT NULL, replyTo TEXT, ts INTEGER NOT NULL);
+    CREATE TABLE deliveries (message TEXT NOT NULL, agent TEXT NOT NULL, deliveredAt INTEGER, repliedAt INTEGER, PRIMARY KEY(message,agent));
+    CREATE TABLE tasks (id TEXT PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, stage TEXT NOT NULL, assignee TEXT, ts INTEGER NOT NULL);
+    INSERT INTO projects VALUES ('legacy','Legacy','Existing room','C:\\Work');
+    INSERT INTO agents VALUES ('legacy','reviewer','Reviewer','Reviewer','rose','idle',1);
+    INSERT INTO messages VALUES (1,'legacy-message','legacy','you','reviewer','Keep this message',NULL,2);
+    INSERT INTO deliveries VALUES ('legacy-message','reviewer',NULL,NULL);
+  `);
+  legacy.close();
+  let store;
+  try {
+    store=new Store(file);
+    const snapshot=store.snapshot('legacy');
+    assert.equal(snapshot.messages.length,1);
+    assert.equal(snapshot.messages[0].body,'Keep this message');
+    assert.equal(snapshot.messages[0].recipientTeam,null);
+    assert.deepEqual(snapshot.teams,[]);
+    assert.equal(store.inbox('legacy','reviewer')[0].id,'legacy-message');
+  } finally {
+    store?.close();
     rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});
   }
 });
